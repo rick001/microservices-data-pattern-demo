@@ -1,0 +1,61 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// Auth Service — Prisma Schema (auth_db)
+// ═══════════════════════════════════════════════════════════════════════════
+// This is the ONLY place in the system where we store:
+// - passwords (hashed), sessions, refresh/reset tokens.
+// Other services (exhibitor, etc.) store only a logical reference (identity_id)
+// — no DB-level foreign key, because they live in different databases.
+// ═══════════════════════════════════════════════════════════════════════════
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Identity {
+  id                    Int       @id @default(autoincrement())
+  email                 String    @unique
+  password              String
+  actor_type            String    // 'user' | 'exhibitor' | 'admin' — which service owns the profile
+  actor_id              Int       // logical reference to profile ID in that service's DB (no FK)
+  status                Boolean   @default(true)
+  failed_login_attempts Int       @default(0)
+  lockout_until         DateTime?
+  last_login_at         DateTime?
+  deleted_at            DateTime?
+  created_at            DateTime  @default(now())
+  updated_at            DateTime  @updatedAt
+  sessions              Session[]
+  tokens                Token[]
+}
+
+model Session {
+  id            Int       @id @default(autoincrement())
+  identity_id   Int
+  identity      Identity  @relation(fields: [identity_id], references: [id])
+  access_token  String
+  refresh_token String
+  device_info   String?
+  ip_address    String?
+  login_time    DateTime  @default(now())
+  logout_time   DateTime?
+  is_active     Boolean   @default(true)
+  created_at    DateTime  @default(now())
+  updated_at    DateTime  @updatedAt
+}
+
+model Token {
+  id          Int      @id @default(autoincrement())
+  identity_id Int
+  identity    Identity @relation(fields: [identity_id], references: [id])
+  token       String
+  token_type  String   // 'refresh' | 'reset_password' | 'email_verify'
+  expire_at   DateTime
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+}

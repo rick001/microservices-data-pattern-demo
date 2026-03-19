@@ -1,0 +1,89 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# Microservices Data Pattern Demo — Docker Compose
+# ═══════════════════════════════════════════════════════════════════════════
+# Each service has its OWN database. No shared DB — this is the key pattern:
+# auth-service owns auth_db; exhibitor-service owns exhibitor_db.
+# They communicate only via HTTP (JWT verification, profile creation).
+# ═══════════════════════════════════════════════════════════════════════════
+
+version: "3.8"
+
+services:
+  # ─── Databases (one per bounded context) ─────────────────────────────────
+  postgres-auth:
+    image: postgres:15-alpine
+    container_name: auth-db
+    environment:
+      POSTGRES_USER: auth_user
+      POSTGRES_PASSWORD: auth_pass
+      POSTGRES_DB: auth_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - auth_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auth_user -d auth_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  postgres-exhibitor:
+    image: postgres:15-alpine
+    container_name: exhibitor-db
+    environment:
+      POSTGRES_USER: exhibitor_user
+      POSTGRES_PASSWORD: exhibitor_pass
+      POSTGRES_DB: exhibitor_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - exhibitor_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U exhibitor_user -d exhibitor_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─── Auth Service (sole owner of identity/auth) ───────────────────────────
+  auth-service:
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    container_name: auth-service
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: development
+      PORT: 3001
+      DATABASE_URL: postgresql://auth_user:auth_pass@postgres-auth:5432/auth_db
+      JWT_SECRET: ${JWT_SECRET:-your-super-secret-jwt-key-change-in-prod}
+      JWT_EXPIRES_IN: 15m
+      REFRESH_TOKEN_EXPIRES_IN: 7d
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-supersecretinternalkey}
+      EXHIBITOR_SERVICE_URL: http://exhibitor-service:3002
+    depends_on:
+      postgres-auth:
+        condition: service_healthy
+
+  # ─── Exhibitor Service (domain-only; trusts auth via JWT) ─────────────────
+  exhibitor-service:
+    build:
+      context: ./exhibitor-service
+      dockerfile: Dockerfile
+    container_name: exhibitor-service
+    ports:
+      - "3002:3002"
+    environment:
+      NODE_ENV: development
+      PORT: 3002
+      DATABASE_URL: postgresql://exhibitor_user:exhibitor_pass@postgres-exhibitor:5432/exhibitor_db
+      JWT_SECRET: ${JWT_SECRET:-your-super-secret-jwt-key-change-in-prod}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-supersecretinternalkey}
+      AUTH_SERVICE_URL: http://auth-service:3001
+    depends_on:
+      postgres-exhibitor:
+        condition: service_healthy
+
+volumes:
+  auth_db_data:
+  exhibitor_db_data:

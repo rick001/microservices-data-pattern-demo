@@ -1,0 +1,42 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// Exhibitor Service — Prisma Schema (exhibitor_db)
+// ═══════════════════════════════════════════════════════════════════════════
+// This service stores ONLY domain data: exhibitor profiles and companies.
+// identity_id is a LOGICAL reference to Identity in auth_db — NOT a database
+// foreign key, because we cannot have FKs across different databases.
+// We never store passwords, sessions, or tokens here.
+// ═══════════════════════════════════════════════════════════════════════════
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ExhibitorProfile {
+  id           Int       @id @default(autoincrement())
+  identity_id  Int       @unique   // logical ref to Identity in auth_db — NOT a DB-level FK
+  first_name   String
+  last_name    String
+  full_name    String?
+  phone        String?
+  company_id   Int?
+  status       Boolean   @default(true)
+  deleted_at   DateTime?
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
+  company      Company?  @relation(fields: [company_id], references: [id])
+}
+
+model Company {
+  id           Int                @id @default(autoincrement())
+  name         String
+  status       Boolean            @default(true)
+  created_at   DateTime           @default(now())
+  updated_at   DateTime           @updatedAt
+  exhibitors   ExhibitorProfile[]
+}
